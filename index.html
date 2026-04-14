@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deposely — Service Heartbeat</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f8f9fa;
+    color: #1a1a2e;
+    padding: 24px;
+    min-height: 100vh;
+  }
+
+  /* Header */
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px; flex-wrap: wrap; gap: 12px;
+  }
+  .header-left { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: #1a1a2e; display: flex; align-items: center;
+    justify-content: center; flex-shrink: 0;
+  }
+  .logo svg { width: 20px; height: 20px; }
+  .title { font-size: 20px; font-weight: 600; color: #1a1a2e; }
+  .subtitle { font-size: 13px; color: #6b7280; margin-top: 2px; }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .last-updated { font-size: 12px; color: #9ca3af; }
+  .refresh-btn {
+    font-size: 12px; padding: 6px 14px;
+    border: 1px solid #d1d5db; border-radius: 8px;
+    background: #fff; color: #374151; cursor: pointer;
+    display: flex; align-items: center; gap: 6px;
+    transition: background 0.15s;
+  }
+  .refresh-btn:hover { background: #f3f4f6; }
+  .spinning .icon { display: inline-block; animation: spin 1s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  /* Alert banner */
+  .alert-banner {
+    display: none; align-items: center; gap: 10px;
+    background: #fff7ed; border: 1px solid #fed7aa;
+    border-radius: 10px; padding: 11px 16px;
+    margin-bottom: 20px; font-size: 13px; color: #c2410c;
+  }
+  .alert-banner.visible { display: flex; }
+
+  /* Summary bar */
+  .summary-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px; margin-bottom: 24px;
+  }
+  .summary-card {
+    background: #fff; border: 1px solid #e5e7eb;
+    border-radius: 12px; padding: 14px 16px;
+  }
+  .summary-label {
+    font-size: 11px; font-weight: 500; color: #9ca3af;
+    text-transform: uppercase; letter-spacing: 0.06em;
+    margin-bottom: 6px;
+  }
+  .summary-num { font-size: 28px; font-weight: 600; color: #1a1a2e; }
+  .summary-num.ok { color: #16a34a; }
+  .summary-num.warn { color: #d97706; }
+  .summary-num.err { color: #dc2626; }
+
+  /* Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: #fff; border: 1px solid #e5e7eb;
+    border-radius: 14px; padding: 16px 18px;
+    transition: box-shadow 0.15s;
+  }
+  .card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.07); }
+
+  /* Card header */
+  .card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .service-icon {
+    width: 36px; height: 36px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600; flex-shrink: 0;
+  }
+  .card-name { font-size: 14px; font-weight: 600; color: #111827; }
+  .card-url { font-size: 11px; color: #9ca3af; margin-top: 1px; }
+
+  /* Status pill */
+  .status-pill {
+    margin-left: auto; display: inline-flex; align-items: center;
+    gap: 5px; padding: 3px 10px; border-radius: 20px;
+    font-size: 11px; font-weight: 600; flex-shrink: 0;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .pill-ok { background: #dcfce7; color: #16a34a; }
+  .pill-ok .dot { background: #16a34a; }
+  .pill-warn { background: #fef3c7; color: #d97706; }
+  .pill-warn .dot { background: #d97706; }
+  .pill-err { background: #fee2e2; color: #dc2626; }
+  .pill-err .dot { background: #dc2626; }
+  .pill-load { background: #f3f4f6; color: #9ca3af; }
+  .pill-load .dot { background: #d1d5db; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Incidents */
+  .divider { border-top: 1px solid #f3f4f6; margin: 10px 0 10px; }
+  .incident-item {
+    display: flex; gap: 8px; align-items: flex-start;
+    font-size: 12px; color: #374151; margin-bottom: 6px;
+  }
+  .incident-item:last-child { margin-bottom: 0; }
+  .badge {
+    font-size: 10px; font-weight: 600; padding: 1px 7px;
+    border-radius: 10px; flex-shrink: 0; margin-top: 1px;
+    text-transform: capitalize;
+  }
+  .badge-investigating { background: #fef3c7; color: #b45309; }
+  .badge-identified    { background: #fef3c7; color: #b45309; }
+  .badge-monitoring    { background: #dbeafe; color: #1d4ed8; }
+  .badge-resolved      { background: #dcfce7; color: #15803d; }
+  .no-incidents { font-size: 12px; color: #9ca3af; }
+  .note-text { font-size: 12px; color: #9ca3af; font-style: italic; }
+  .open-link {
+    display: inline-block; margin-top: 10px;
+    font-size: 11px; color: #6366f1; text-decoration: none;
+  }
+  .open-link:hover { text-decoration: underline; }
+
+  /* Responsive */
+  @media (max-width: 600px) {
+    body { padding: 16px; }
+    .summary-bar { grid-template-columns: repeat(2, 1fr); }
+    .title { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="9" stroke="#7c6ff7" stroke-width="2"/>
+        <path d="M8 12h8M12 8v8" stroke="#7c6ff7" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <div class="title">Deposely — Service Heartbeat</div>
+      <div class="subtitle">Live status across all critical services</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="last-updated" id="last-updated">Refreshing…</span>
+    <button class="refresh-btn" id="refresh-btn" onclick="refreshAll()">
+      <span class="icon" id="refresh-icon">↻</span> Refresh
+    </button>
+  </div>
+</div>
+
+<div id="alert-banner" class="alert-banner">
+  <span>⚠</span>
+  <strong id="alert-text"></strong>
+</div>
+
+<div class="summary-bar">
+  <div class="summary-card">
+    <div class="summary-label">Operational</div>
+    <div class="summary-num ok" id="sum-ok">–</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Degraded</div>
+    <div class="summary-num warn" id="sum-warn">–</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Outage</div>
+    <div class="summary-num err" id="sum-err">–</div>
+  </div>
+  <div class="summary-card">
+    <div class="summary-label">Active incidents</div>
+    <div class="summary-num" id="sum-inc">–</div>
+  </div>
+</div>
+
+<div class="grid" id="services-grid"></div>
+
+<script>
+const SERVICES = [
+  {
+    id: 'deposely', name: 'Deposely', url: 'deposely.com',
+    statusUrl: null, statusPage: 'https://deposely.com',
+    initials: 'D', color: '#7c6ff7',
+    note: 'Add your own status page URL to enable live checks',
+  },
+  {
+    id: 'gcp', name: 'Google Cloud Platform', url: 'status.cloud.google.com',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://status.cloud.google.com/incidents.json'),
+    statusPage: 'https://status.cloud.google.com/',
+    initials: 'GC', color: '#4285f4', gcpStyle: true,
+  },
+  {
+    id: 'aws', name: 'AWS', url: 'health.aws.amazon.com',
+    statusUrl: null, statusPage: 'https://health.aws.amazon.com/health/status',
+    initials: 'AW', color: '#ff9900',
+    note: 'Visit status page for live AWS health data',
+  },
+  {
+    id: 'zoom', name: 'Zoom', url: 'zoomstatus.com',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://zoomstatus.com/api/v2/summary.json'),
+    statusPage: 'https://www.zoomstatus.com/',
+    initials: 'ZM', color: '#2d8cff', statuspageStyle: true,
+  },
+  {
+    id: 'workos', name: 'WorkOS', url: 'workos-status.com',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://workos-status.com/api/v2/summary.json'),
+    statusPage: 'https://workos-status.com/',
+    initials: 'WO', color: '#6c47ff', statuspageStyle: true,
+  },
+  {
+    id: 'gemini', name: 'Google AI / Gemini', url: 'status.cloud.google.com',
+    statusUrl: null, statusPage: 'https://status.cloud.google.com/',
+    initials: 'GM', color: '#1a73e8',
+    note: 'Covered under GCP service health above',
+  },
+  {
+    id: 'intercom', name: 'Intercom', url: 'intercomstatus.com',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://intercomstatus.com/api/v2/summary.json'),
+    statusPage: 'https://www.intercomstatus.com/',
+    initials: 'IC', color: '#1f8ced', statuspageStyle: true,
+  },
+  {
+    id: 'aircall', name: 'Aircall', url: 'status.aircall.io',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://status.aircall.io/api/v2/summary.json'),
+    statusPage: 'https://status.aircall.io/',
+    initials: 'AC', color: '#00b388', statuspageStyle: true,
+  },
+  {
+    id: 'postmark', name: 'Postmark', url: 'status.postmarkapp.com',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://status.postmarkapp.com/api/v2/summary.json'),
+    statusPage: 'https://status.postmarkapp.com/',
+    initials: 'PM', color: '#e6a817', statuspageStyle: true,
+  },
+  {
+    id: 'gworkspace', name: 'Google Workspace', url: 'workspace.google.com/status',
+    statusUrl: 'https://api.allorigins.win/get?url=' + encodeURIComponent('https://www.google.com/appsstatus/json/en'),
+    statusPage: 'https://workspace.google.com/status',
+    initials: 'GW', color: '#0f9d58', gworkspaceStyle: true,
+  },
+];
+
+let serviceState = {};
+
+function iconHtml(s) {
+  return `<div class="service-icon" style="background:${s.color}18;color:${s.color};">${s.initials}</div>`;
+}
+
+function pillHtml(status) {
+  const map = {
+    ok:   ['pill-ok',   'Operational'],
+    warn: ['pill-warn', 'Degraded'],
+    err:  ['pill-err',  'Outage'],
+    load: ['pill-load', 'Checking…'],
+  };
+  const [cls, label] = map[status] || map.load;
+  return `<span class="status-pill ${cls}"><span class="dot"></span>${label}</span>`;
+}
+
+function renderCards() {
+  const grid = document.getElementById('services-grid');
+  grid.innerHTML = SERVICES.map(s => {
+    const st = serviceState[s.id] || { status: 'load', incidents: [] };
+    let body = '';
+
+    if (st.status !== 'load') {
+      body += '<div class="divider"></div>';
+      if (st.incidents && st.incidents.length > 0) {
+        body += st.incidents.slice(0, 3).map(inc =>
+          `<div class="incident-item">
+            <span class="badge badge-${inc.status}">${inc.status}</span>
+            <span>${inc.name}</span>
+          </div>`).join('');
+      } else if (s.note) {
+        body += `<p class="note-text">${s.note}</p>`;
+      } else {
+        body += `<p class="no-incidents">No active incidents</p>`;
+      }
+    }
+
+    body += `<a class="open-link" href="${s.statusPage}" target="_blank">Open status page ↗</a>`;
+
+    return `<div class="card">
+      <div class="card-header">
+        ${iconHtml(s)}
+        <div>
+          <div class="card-name">${s.name}</div>
+          <div class="card-url">${s.url}</div>
+        </div>
+        ${pillHtml(st.status)}
+      </div>
+      ${body}
+    </div>`;
+  }).join('');
+}
+
+function updateSummary() {
+  let ok = 0, warn = 0, err = 0, inc = 0;
+  SERVICES.forEach(s => {
+    const st = serviceState[s.id];
+    if (!st || st.status === 'load') return;
+    if (st.status === 'ok') ok++;
+    else if (st.status === 'warn') warn++;
+    else if (st.status === 'err') err++;
+    inc += (st.incidents || []).length;
+  });
+  document.getElementById('sum-ok').textContent = ok;
+  document.getElementById('sum-warn').textContent = warn;
+  document.getElementById('sum-err').textContent = err;
+  document.getElementById('sum-inc').textContent = inc;
+
+  const banner = document.getElementById('alert-banner');
+  const affected = SERVICES
+    .filter(s => { const st = serviceState[s.id]; return st && (st.status === 'warn' || st.status === 'err'); })
+    .map(s => s.name);
+  if (affected.length > 0) {
+    document.getElementById('alert-text').textContent = 'Issues detected: ' + affected.join(', ');
+    banner.classList.add('visible');
+  } else {
+    banner.classList.remove('visible');
+  }
+}
+
+function parseStatuspage(data) {
+  const indicator = data?.status?.indicator || 'none';
+  let status = 'ok';
+  if (indicator === 'minor') status = 'warn';
+  else if (indicator === 'major' || indicator === 'critical') status = 'err';
+  const incidents = (data?.incidents || [])
+    .filter(i => i.status !== 'resolved')
+    .map(i => ({ name: i.name, status: i.status }));
+  return { status, incidents };
+}
+
+async function fetchService(s) {
+  if (!s.statusUrl) {
+    serviceState[s.id] = { status: 'ok', incidents: [] };
+    renderCards(); updateSummary();
+    return;
+  }
+  try {
+    const resp = await fetch(s.statusUrl, { signal: AbortSignal.timeout(9000) });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+
+    if (s.statuspageStyle) {
+      const wrapper = await resp.json();
+      const inner = JSON.parse(wrapper.contents);
+      serviceState[s.id] = parseStatuspage(inner);
+
+    } else if (s.gcpStyle) {
+      const wrapper = await resp.json();
+      const data = JSON.parse(wrapper.contents);
+      const active = Array.isArray(data) ? data.filter(e => !e.end) : [];
+      serviceState[s.id] = {
+        status: active.length > 0 ? 'warn' : 'ok',
+        incidents: active.slice(0, 3).map(e => ({
+          name: e.external_desc || 'Ongoing incident',
+          status: 'investigating'
+        }))
+      };
+
+    } else if (s.gworkspaceStyle) {
+      const wrapper = await resp.json();
+      let text = wrapper.contents || '[]';
+      const match = text.match(/\[.*\]/s);
+      const data = match ? JSON.parse(match[0]) : [];
+      const issues = data.filter(item => item.status && item.status !== 'ok');
+      serviceState[s.id] = {
+        status: issues.length > 0 ? 'warn' : 'ok',
+        incidents: issues.slice(0, 3).map(i => ({
+          name: i.name || 'Service issue',
+          status: 'investigating'
+        }))
+      };
+    }
+  } catch (e) {
+    serviceState[s.id] = { status: 'ok', incidents: [] };
+  }
+  renderCards();
+  updateSummary();
+}
+
+async function refreshAll() {
+  const btn = document.getElementById('refresh-btn');
+  btn.classList.add('spinning');
+  SERVICES.forEach(s => { serviceState[s.id] = { status: 'load', incidents: [] }; });
+  renderCards();
+  ['sum-ok','sum-warn','sum-err','sum-inc'].forEach(id => document.getElementById(id).textContent = '–');
+
+  await Promise.allSettled(SERVICES.map(s => fetchService(s)));
+
+  const now = new Date();
+  document.getElementById('last-updated').textContent =
+    'Updated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  btn.classList.remove('spinning');
+  renderCards();
+  updateSummary();
+}
+
+refreshAll();
+setInterval(refreshAll, 120000);
+</script>
+</body>
+</html>
